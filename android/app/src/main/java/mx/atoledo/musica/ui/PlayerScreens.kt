@@ -4,18 +4,17 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -98,7 +97,7 @@ fun NowPlayingScreen(vm: AppViewModel, state: PlayerUiState, onClose: () -> Unit
     val dur = state.durationMs.coerceAtLeast(1)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .background(
@@ -107,10 +106,16 @@ fun NowPlayingScreen(vm: AppViewModel, state: PlayerUiState, onClose: () -> Unit
                     )
                 )
         ) {
-            Column(
-                Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+            // Pantalla ancha (tableta, autoestéreo, teléfono en horizontal): carátula a la izquierda, controles a la derecha.
+            val wide = maxWidth > maxHeight
+            val compact = maxHeight < 420.dp
+            val cover: @Composable (Modifier) -> Unit = { mod ->
+                BoxWithConstraints(mod, contentAlignment = Alignment.Center) {
+                    val side = minOf(maxWidth, maxHeight, 520.dp)
+                    CoverImage(state.artworkUri?.replace("size=600", "size=1000"), Modifier.size(side), 12.dp)
+                }
+            }
+            val header: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Cerrar") }
                     Text(
@@ -119,24 +124,20 @@ fun NowPlayingScreen(vm: AppViewModel, state: PlayerUiState, onClose: () -> Unit
                     )
                     IconButton(onClick = { showQueue = true }) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Cola") }
                 }
-                Spacer(Modifier.weight(1f))
-                CoverImage(
-                    state.artworkUri?.replace("size=600", "size=1000"),
-                    Modifier.fillMaxWidth().widthIn(max = 480.dp).aspectRatio(1f),
-                    12.dp,
-                )
-                Spacer(Modifier.weight(1f))
+            }
+            val controls: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth()) {
                     Text(
-                        state.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        state.title,
+                        style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         state.artist, style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
                 WavySeekBar(
                     progress = dragging ?: (state.positionMs.toFloat() / dur).coerceIn(0f, 1f),
                     playing = state.isPlaying,
@@ -154,7 +155,7 @@ fun NowPlayingScreen(vm: AppViewModel, state: PlayerUiState, onClose: () -> Unit
                     Text(formatTime(state.durationMs), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -164,21 +165,21 @@ fun NowPlayingScreen(vm: AppViewModel, state: PlayerUiState, onClose: () -> Unit
                             tint = if (state.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    IconButton(onClick = p::previous, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, "Anterior", Modifier.size(36.dp))
+                    IconButton(onClick = p::previous, modifier = Modifier.size(if (compact) 48.dp else 56.dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, "Anterior", Modifier.size(if (compact) 30.dp else 36.dp))
                     }
-                    FilledIconButton(onClick = p::toggle, modifier = Modifier.size(72.dp)) {
+                    FilledIconButton(onClick = p::toggle, modifier = Modifier.size(if (compact) 60.dp else 72.dp)) {
                         if (state.isBuffering && !state.isPlaying) {
                             CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onPrimary)
                         } else {
                             Icon(
                                 if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                "Reproducir/Pausa", Modifier.size(40.dp),
+                                "Reproducir/Pausa", Modifier.size(if (compact) 34.dp else 40.dp),
                             )
                         }
                     }
-                    IconButton(onClick = p::next, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.SkipNext, "Siguiente", Modifier.size(36.dp))
+                    IconButton(onClick = p::next, modifier = Modifier.size(if (compact) 48.dp else 56.dp)) {
+                        Icon(Icons.Rounded.SkipNext, "Siguiente", Modifier.size(if (compact) 30.dp else 36.dp))
                     }
                     IconButton(onClick = p::cycleRepeat) {
                         Icon(
@@ -189,7 +190,32 @@ fun NowPlayingScreen(vm: AppViewModel, state: PlayerUiState, onClose: () -> Unit
                         )
                     }
                 }
-                Spacer(Modifier.height(24.dp))
+            }
+
+            if (wide) {
+                Row(
+                    Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    cover(Modifier.weight(1f).fillMaxHeight())
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                        header()
+                        Spacer(Modifier.weight(1f))
+                        controls()
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    header()
+                    cover(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp))
+                    controls()
+                    Spacer(Modifier.height(24.dp))
+                }
             }
         }
     }
