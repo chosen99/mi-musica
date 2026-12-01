@@ -1,0 +1,21 @@
+# Compilados (el APK se publica en Releases)
+*.apk
+build/
+.gradle/
+.kotlin/
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# Registros de fallos de la JVM
+hs_err_pid*.log
+replay_pid*.log
+
+# Respaldos del script de retag
+mix_backup_*.json
+
+# Archivos personales de esta PC
+abrir-mi-musica.ps1
+instalar-app-qr.png

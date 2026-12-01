@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Logo de Mi Música: una carpeta (la app agrupa la música por carpetas)
+  con la línea de tiempo ondulada del reproductor y su marcador de posición.
+  Lienzo de 108x108 del icono adaptativo; todo queda dentro del círculo seguro de 66.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Parte trasera de la carpeta, con pestaña -->
+    <path android:pathData="M30,39a5,5 0,0 1,5 -5h10.5c1.3,0 2.4,0.6 3.2,1.6L52,39h21a5,5 0,0 1,5 5v25a5,5 0,0 1,-5 5H35a5,5 0,0 1,-5 -5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30" android:startY="34"
+                android:endX="78" android:endY="74"
+                android:startColor="#FFB4531F"
+                android:endColor="#FF6B2A8C" />
+        </aapt:attr>
+    </path>
+
+    <!-- Frente de la carpeta -->
+    <path android:pathData="M30,48a4,4 0,0 1,4 -4h40a4,4 0,0 1,4 4v21a5,5 0,0 1,-5 5H35a5,5 0,0 1,-5 -5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30" android:startY="44"
+                android:endX="78" android:endY="74"
+                android:startColor="#FFFFA14A"
+                android:centerColor="#FFFF6A4D"
+                android:endColor="#FFD9417E" />
+        </aapt:attr>
+    </path>
+
+    <!-- Onda: lo ya escuchado -->
+    <path
+        android:pathData="M36.5,59q2,-5 4,0t4,0t4,0t4,0t4,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Lo que falta por sonar -->
+    <path
+        android:pathData="M65,59H71.5"
+        android:strokeColor="#80FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+
+    <!-- Marcador de posición -->
+    <path
+        android:pathData="M60.8,52.5V65.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round" />
+</vector>
