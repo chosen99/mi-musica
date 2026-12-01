@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -14,8 +16,24 @@ android {
         applicationId = "mx.atoledo.musica"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.1"
+    }
+
+    // Llave de firma propia: se lee de firma/keystore.properties (fuera de git).
+    // Si no existe (por ejemplo, al clonar el repo), el release se firma con la llave debug.
+    val keystoreProps = rootProject.file("../firma/keystore.properties")
+    val releaseSigning = if (keystoreProps.exists()) {
+        val p = Properties().apply { keystoreProps.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = keystoreProps.parentFile.resolve(p.getProperty("storeFile"))
+            storePassword = p.getProperty("storePassword")
+            keyAlias = p.getProperty("keyAlias")
+            keyPassword = p.getProperty("keyPassword")
+        }
+    } else {
+        logger.warn("firma/keystore.properties no existe: el APK de release se firma con la llave debug")
+        signingConfigs.getByName("debug")
     }
 
     buildTypes {
@@ -23,8 +41,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // App personal: se firma con la llave debug para poder instalar el APK directamente
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = releaseSigning
         }
     }
 

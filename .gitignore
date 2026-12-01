@@ -5,6 +5,12 @@ build/
 .kotlin/
 local.properties
 
+# Llave de firma: NUNCA subirla (respalda la carpeta firma/ por separado)
+firma/
+*.jks
+*.keystore
+keystore.properties
+
 # IDE
 .idea/
 *.iml

@@ -135,7 +135,27 @@ cd android
 ./gradlew testDebugUnitTest    # pruebas del agrupador por carpetas
 ```
 
-> El APK de release se firma con la llave *debug* de la máquina que compila, para poder instalarlo directamente. Si vas a distribuir tu propia versión, configura tu propia llave en `android/app/build.gradle.kts`.
+### Firma
+
+El APK de release se firma con la llave que indique `firma/keystore.properties` (esa carpeta **no** está en el repositorio). Si no existe, se usa la llave *debug* de tu máquina, así que el proyecto compila igual al clonarlo.
+
+Para firmar tu propia versión:
+
+```bash
+mkdir firma
+keytool -genkeypair -v -keystore firma/mi-musica.jks -storetype PKCS12   -alias mi-musica -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Y crea `firma/keystore.properties`:
+
+```properties
+storeFile=mi-musica.jks
+storePassword=tu-contraseña
+keyAlias=mi-musica
+keyPassword=tu-contraseña
+```
+
+> Respalda la carpeta `firma/`. Android solo acepta una actualización si viene firmada con la misma llave: si la pierdes, habrá que desinstalar la app para instalar la siguiente versión.
 
 Hecho con Kotlin, Jetpack Compose, Material 3, Media3 (ExoPlayer), OkHttp, Coil y kotlinx.serialization.
 
