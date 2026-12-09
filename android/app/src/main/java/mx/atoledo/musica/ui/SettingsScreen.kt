@@ -1,5 +1,15 @@
 package mx.atoledo.musica.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import mx.atoledo.musica.playback.CallLog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -182,6 +192,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         }
         Note("Ejemplo con 1 y 1: mientras suena una canción, la siguiente ya está en el teléfono y la anterior se conserva; al avanzar se borra la de más atrás.")
 
+        // ------------------------------------------------------------ llamadas
+        Header("Llamadas")
+        CallSettings()
+
         // ------------------------------------------------------------ biblioteca y cuenta
         Header("Biblioteca")
         val mixes by vm.mixFolders.collectAsState()
@@ -231,6 +245,43 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             text = { Text("Se detendrá la música y tendrás que volver a escribir tu contraseña.") },
             confirmButton = { TextButton(onClick = { logoutDialog = false; vm.logout() }) { Text("Cerrar sesión") } },
             dismissButton = { TextButton(onClick = { logoutDialog = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun CallSettings() {
+    val context = LocalContext.current
+    fun granted() = Build.VERSION.SDK_INT < 31 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+        PackageManager.PERMISSION_GRANTED
+    var allowed by remember { mutableStateOf(granted()) }
+    var log by remember { mutableStateOf<List<String>?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+
+    if (!allowed) {
+        SettingRow(
+            Icons.Rounded.Bluetooth,
+            "Permitir detectar llamadas por Bluetooth",
+            "Para pausar cuando el teléfono conectado al autoestéreo está en llamada. " +
+                "Si no aparece la pregunta, actívalo en Ajustes de Android: permiso \"Dispositivos cercanos\".",
+        ) { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) }
+    }
+    SettingRow(Icons.Rounded.Phone, "Registro de llamadas", "Lo que este equipo le avisó a la app") {
+        log = CallLog.read(context)
+    }
+
+    log?.let { lines ->
+        AlertDialog(
+            onDismissRequest = { log = null },
+            title = { Text("Registro de llamadas") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (lines.isEmpty()) Text("Todavía no hay avisos. Pon música, haz una llamada y vuelve aquí.")
+                    lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { log = null }) { Text("Cerrar") } },
         )
     }
 }

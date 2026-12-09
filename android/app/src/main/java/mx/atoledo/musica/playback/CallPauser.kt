@@ -1,70 +1,48 @@
 package mx.atoledo.musica.playback
 
 import android.content.Context
-import android.media.AudioManager
-import android.os.Build
 import android.os.SystemClock
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Pausa durante las llamadas (telefono, WhatsApp, manos libres del autoestereo) y reanuda al colgar.
+ * Pausa durante las llamadas (telefono, WhatsApp, o el telefono conectado por Bluetooth al
+ * autoestereo) y reanuda al colgar.
  *
  * En un telefono normal ya lo resuelve el "audio focus" de ExoPlayer. Algunos autoestereos y
- * tabletas no lo piden, o lo quitan para siempre; por eso ademas se vigila el modo de audio
- * del sistema (no requiere permisos).
+ * tabletas no lo piden, o lo quitan para siempre; por eso ademas se vigilan los avisos
+ * que junta [CallSignals].
  */
 class CallPauser(
-    context: Context,
+    private val context: Context,
     private val player: Player,
     private val scope: CoroutineScope,
 ) : Player.Listener {
-    private val audio = context.getSystemService(AudioManager::class.java)
+    private val signals = CallSignals(context, scope, ::onCall, ::cancelResume)
 
     private var inCall = false
     private var resumeAfterCall = false
     private var userPlayedDuringCall = false
     private var focusLostAt = 0L
     private var action: Job? = null
-    private var poller: Job? = null
-    private var modeListener: Any? = null
 
-    fun start() {
-        if (Build.VERSION.SDK_INT >= 31) {
-            val listener = AudioManager.OnModeChangedListener { onMode(it) }
-            audio.addOnModeChangedListener({ scope.launch { it.run() } }, listener)
-            modeListener = listener
-        } else {
-            poller = scope.launch {
-                while (isActive) {
-                    onMode(audio.mode)
-                    delay(1_000)
-                }
-            }
-        }
-        onMode(audio.mode)
-    }
+    fun start() = signals.start()
 
     fun release() {
-        poller?.cancel()
         action?.cancel()
-        if (Build.VERSION.SDK_INT >= 31) {
-            (modeListener as? AudioManager.OnModeChangedListener)?.let { audio.removeOnModeChangedListener(it) }
-        }
+        signals.release()
     }
 
-    private fun isCallMode(mode: Int) =
-        // 4 = filtrando llamada, 5 y 6 = llamada redirigida
-        mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL ||
-            mode == AudioManager.MODE_IN_COMMUNICATION || mode in 4..6
+    /** El telefono se fue a media llamada: no volver a sonar solo. */
+    private fun cancelResume() {
+        resumeAfterCall = false
+        focusLostAt = 0
+    }
 
-    private fun onMode(mode: Int) {
-        val now = isCallMode(mode)
-        if (now == inCall) return
+    private fun onCall(now: Boolean) {
         inCall = now
         action?.cancel()
         if (now) {
@@ -79,6 +57,7 @@ class CallPauser(
                 if (player.mediaItemCount > 0) {
                     if (player.playbackState == Player.STATE_IDLE) player.prepare()
                     player.play()
+                    CallLog.add(context, "Música reanudada")
                 }
             }
         }
@@ -93,11 +72,15 @@ class CallPauser(
             ) {
                 player.pause()
                 resumeAfterCall = true
+                CallLog.add(context, "Música en pausa por la llamada")
             }
         }
     }
 
     override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+            CallLog.add(context, "Otra app pidió el audio un momento")
+        }
         // Algunos autoestereos devuelven el foco antes de colgar
         if (inCall && !userPlayedDuringCall && playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
             pauseSoon()
@@ -108,6 +91,7 @@ class CallPauser(
         when (reason) {
             Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> {
                 focusLostAt = SystemClock.elapsedRealtime()
+                CallLog.add(context, "Otra app se quedó con el audio")
                 if (inCall) resumeAfterCall = true
             }
             // El usuario manda: su play o pausa cancela la reanudacion automatica

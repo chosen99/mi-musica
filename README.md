@@ -47,7 +47,7 @@ Funciona con **cualquier servidor Navidrome**: solo escribes su dirección, tu u
 - **Segundo plano** con Media3: se controla desde la notificación, la pantalla de bloqueo, los audífonos y Bluetooth.
 - **Cola de reproducción**, aleatorio y repetir (todo / una). Desde el menú ⋮ de cada canción: *Reproducir a continuación* o *Agregar a la cola*.
 - **Scrobble a Navidrome:** las reproducciones suben el contador igual que en la web.
-- **Llamadas:** la música se pausa cuando entra una llamada (teléfono, WhatsApp o manos libres) y continúa al colgar, también en tabletas y autoestéreos con Android.
+- **Llamadas:** la música se pausa cuando entra una llamada (teléfono, WhatsApp o manos libres) y continúa al colgar, también en tabletas y autoestéreos con Android. Si la app está en el autoestéreo y la llamada es en tu teléfono conectado por Bluetooth, permite **Dispositivos cercanos**; en *Configuración → Registro de llamadas* se ve lo que tu equipo le avisa a la app.
 - **Aguanta la señal mala:** si la conexión se corta, la descarga sigue desde donde iba; si aun así falla, la app reintenta sola en cuanto vuelve la red.
 
 ### Pensado para datos móviles

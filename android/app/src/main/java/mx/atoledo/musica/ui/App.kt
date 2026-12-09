@@ -76,7 +76,7 @@ private val tabs = listOf(
 fun App(vm: AppViewModel) {
     val loggedIn by vm.loggedIn.collectAsStateWithLifecycle()
     if (loggedIn) {
-        NotificationPermission()
+        StartupPermissions()
         MainShell(vm)
     } else {
         LoginScreen(vm)
@@ -84,10 +84,18 @@ fun App(vm: AppViewModel) {
 }
 
 @Composable
-private fun NotificationPermission() {
-    if (Build.VERSION.SDK_INT < 33) return
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+private fun StartupPermissions() {
+    if (Build.VERSION.SDK_INT < 31) return
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+    LaunchedEffect(Unit) {
+        // "Dispositivos cercanos" sirve para pausar cuando el telefono Bluetooth esta en llamada
+        launcher.launch(
+            listOfNotNull(
+                Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 },
+                Manifest.permission.BLUETOOTH_CONNECT,
+            ).toTypedArray()
+        )
+    }
 }
 
 @Composable

@@ -16,8 +16,8 @@ android {
         applicationId = "mx.atoledo.musica"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
     }
 
     // Llave de firma propia: se lee de firma/keystore.properties (fuera de git).
