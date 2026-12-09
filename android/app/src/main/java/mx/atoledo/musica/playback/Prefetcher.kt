@@ -17,15 +17,37 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import mx.atoledo.musica.data.AppSettings
+
+/** Descarga completa una cancion al cache (continua desde lo que ya hubiera). */
+suspend fun downloadSong(factory: CacheDataSource.Factory, id: String, onWriter: (CacheWriter) -> Unit = {}) {
+    val writer = CacheWriter(
+        factory.createDataSourceForDownloading(),
+        DataSpec(StreamCache.songUri(id)),
+        null,
+        null,
+    )
+    onWriter(writer)
+    try {
+        runInterruptible(Dispatchers.IO) { writer.cache() }
+    } catch (e: CancellationException) {
+        writer.cancel()
+        throw e
+    }
+}
 
 /**
  * Mantiene en disco una "ventana" de la cola: N canciones ya escuchadas, la actual
  * y M por delante (descargadas completas). Lo que sale de la ventana se borra.
+ *
+ * La cancion que suena tiene prioridad: no se baja nada mas hasta que ella termina de cargar.
  */
 class Prefetcher(
     private val context: Context,
@@ -35,11 +57,15 @@ class Prefetcher(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
+    @Volatile private var writer: CacheWriter? = null
+    @Volatile private var activeId: String? = null
+    @Volatile private var generation = 0
+
     /** Llamar desde el hilo principal cuando cambia la cancion, la cola o los ajustes. */
     fun update() {
         val tl = player.currentTimeline
         if (tl.isEmpty) {
-            job?.cancel()
+            stopDownload()
             return
         }
         val s = AppSettings.current
@@ -68,49 +94,78 @@ class Prefetcher(
             addAll(walk(s.behind, next = false).map(idAt))
         }
 
-        job?.cancel()
+        // Si justo se estaba bajando la que ahora suena, se deja terminar
+        val previous = job
+        val finishPrevious = activeId == currentId
+        if (!finishPrevious) stopDownload()
+        val mine = ++generation
+
         job = scope.launch {
+            if (finishPrevious) previous?.join()
             val cache = StreamCache.get(context)
             // 1) Borrar lo que quedo fuera de la ventana
             for (key in cache.keys.toList()) {
                 if (key !in keep) runCatching { cache.removeResource(key) }
             }
-            // 2) Descargar completas las siguientes canciones, en orden
+            // 2) Esperar a que la actual cargue y luego completar ella y las siguientes, en orden
+            awaitCurrentLoaded(currentId)
             val valid = StreamCache.validParams()
-            for (id in aheadIds) {
+            for (id in listOf(currentId) + aheadIds) {
                 ensureActive()
+                if (mine != generation) return@launch
                 val stored = StreamCache.storedParams(context, id)
-                if (stored != null && stored !in valid) {
+                if (id != currentId && stored != null && stored !in valid) {
                     // Se cambio la calidad en ajustes: se vuelve a bajar con la nueva
                     runCatching { cache.removeResource(id) }
                 }
-                if (StreamCache.isFullyCached(context, id)) continue
-                var attempt = 0
-                while (true) {
-                    // CacheWriter continua desde donde se quedo si se corto la senal
-                    val writer = CacheWriter(
-                        dataSourceFactory.createDataSource(),
-                        DataSpec(StreamCache.songUri(id)),
-                        null,
-                        null,
-                    )
-                    try {
-                        runInterruptible { writer.cache() }
-                        break
-                    } catch (e: CancellationException) {
-                        writer.cancel()
-                        throw e
-                    } catch (e: Exception) {
-                        attempt++
-                        Log.w("Prefetcher", "Descarga de $id fallo (intento $attempt): ${e.message}")
-                        delay(minOf(60_000L, 5_000L * attempt))
-                    }
-                }
+                download(id, mine)
             }
         }
     }
 
+    private suspend fun awaitCurrentLoaded(currentId: String) {
+        while (!StreamCache.isFullyCached(context, currentId)) {
+            delay(1_000)
+            val idle = withContext(Dispatchers.Main) {
+                player.playbackState == Player.STATE_READY && !player.isLoading
+            }
+            if (idle) return
+        }
+    }
+
+    private suspend fun download(id: String, mine: Int) {
+        var attempt = 0
+        while (!StreamCache.isFullyCached(context, id) && attempt < MAX_ATTEMPTS) {
+            try {
+                activeId = id
+                downloadSong(dataSourceFactory, id) { writer = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive() // cancelada a proposito, no es un fallo
+                if (mine != generation) return // ya hay un plan nuevo, que se encargue
+                attempt++
+                Log.w("Prefetcher", "Descarga de $id fallo (intento $attempt): ${e.message}")
+                delay(minOf(60_000L, 5_000L * attempt))
+            } finally {
+                if (activeId == id) activeId = null
+            }
+        }
+    }
+
+    private fun stopDownload() {
+        writer?.cancel()
+        // Todas, tambien la que se habia dejado terminar: la interrupcion la saca de sus reintentos
+        scope.coroutineContext.cancelChildren()
+        activeId = null
+    }
+
     fun release() {
+        stopDownload()
         scope.cancel()
+    }
+
+    private companion object {
+        const val MAX_ATTEMPTS = 8
     }
 }

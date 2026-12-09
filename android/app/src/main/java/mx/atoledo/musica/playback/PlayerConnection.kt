@@ -3,6 +3,7 @@ package mx.atoledo.musica.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -61,6 +62,8 @@ object MediaItems {
             .setArtworkUri(Uri.parse(NavidromeApi.coverUrl(session, "mf-${song.id}", 600)))
             .setIsPlayable(true)
             .setIsBrowsable(false)
+            // Mientras el servidor convierte no se conoce la duracion por el audio
+            .setDurationMs((song.duration * 1000).toLong().takeIf { it > 0 })
             .build()
         return MediaItem.Builder()
             .setMediaId(song.id)
@@ -129,9 +132,12 @@ class PlayerConnection(context: Context) {
             album = md.albumTitle?.toString().orEmpty(),
             artworkUri = md.artworkUri?.toString(),
             isPlaying = c.isPlaying,
-            isBuffering = c.playbackState == Player.STATE_BUFFERING,
+            // Con error y "play" activo se esta reintentando: se muestra como cargando
+            isBuffering = c.playbackState == Player.STATE_BUFFERING ||
+                (c.playbackState == Player.STATE_IDLE && c.playWhenReady && c.playerError != null),
             positionMs = c.currentPosition.coerceAtLeast(0),
-            durationMs = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0,
+            durationMs = c.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+                ?: c.currentMediaItem?.mediaMetadata?.durationMs ?: 0,
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,
             queue = if (fullQueue) buildQueue(c) else _state.value.queue,
@@ -183,7 +189,7 @@ class PlayerConnection(context: Context) {
     }
 
     fun toggle() = withController { c ->
-        if (c.isPlaying) c.pause() else {
+        if (c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)) c.pause() else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(0)
             c.play()
@@ -192,7 +198,14 @@ class PlayerConnection(context: Context) {
 
     fun next() = withController { it.seekToNextMediaItem() }
     fun previous() = withController { it.seekToPrevious() }
-    fun seekTo(ms: Long) = withController { it.seekTo(ms) }
+    fun seekTo(ms: Long) = withController { c ->
+        if (c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+            c.seekTo(ms)
+        } else {
+            // Aun sin tamano conocido: el servicio salta cuando termine de bajar
+            c.sendCustomCommand(DeferredSeek.COMMAND, Bundle().apply { putLong(DeferredSeek.POSITION, ms) })
+        }
+    }
     fun playIndex(index: Int) = withController { it.seekToDefaultPosition(index); it.play() }
     fun removeIndex(index: Int) = withController { it.removeMediaItem(index) }
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }

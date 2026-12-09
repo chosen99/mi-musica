@@ -4,6 +4,7 @@ package mx.atoledo.musica.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -15,9 +16,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +44,7 @@ import mx.atoledo.musica.data.NavidromeApi
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var prefetcher: Prefetcher? = null
+    private var callPauser: CallPauser? = null
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val api = NavidromeApi()
@@ -55,12 +60,13 @@ class PlaybackService : MediaSessionService() {
         AppSettings.init(this)
         val dataSources = StreamCache.dataSourceFactory(this)
         val mediaSources = DefaultMediaSourceFactory(
-            dataSources,
+            StreamCache.playerSourceFactory(dataSources),
             DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
-        )
-        // Buffer grande: el audio pesa poco y asi aguanta mejor los huecos de senal
+        ).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+        // Buffer grande: el audio pesa poco y asi aguanta mejor los huecos de senal.
+        // Empieza a sonar con 1.5 s descargados.
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(60_000, 300_000, 2_000, 5_000)
+            .setBufferDurationsMs(60_000, 300_000, 1_500, 3_000)
             .build()
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSources)
@@ -76,6 +82,11 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(scrobbler(player))
+        player.addListener(PlaybackRecovery(this, player, dataSources, mainScope))
+        callPauser = CallPauser(this, player, mainScope).also {
+            player.addListener(it)
+            it.start()
+        }
 
         val pf = Prefetcher(this, player, dataSources)
         prefetcher = pf
@@ -98,9 +109,35 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, player)
+        val deferredSeek = DeferredSeek(this, player, mainScope)
+        player.addListener(deferredSeek)
+        session = MediaSession.Builder(this, KnownDurationPlayer(player))
             .setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult =
+                    MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(
+                            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                                .add(DeferredSeek.COMMAND)
+                                .build()
+                        )
+                        .build()
+
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction == DeferredSeek.COMMAND.customAction) {
+                        deferredSeek.request(args.getLong(DeferredSeek.POSITION))
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+
                 // Los URIs no viajan del controlador a la sesion: se recuperan de requestMetadata
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
@@ -127,6 +164,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         flushScrobble()
         prefetcher?.release()
+        callPauser?.release()
         mainScope.cancel()
         session?.run {
             player.release()
@@ -150,7 +188,7 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             flushScrobble()
             trackedId = mediaItem?.mediaId
-            trackedDurMs = 0
+            trackedDurMs = mediaItem?.mediaMetadata?.durationMs ?: 0
             playedMs = 0
             playingSince = if (player.isPlaying) SystemClock.elapsedRealtime() else -1
             trackedId?.let { send(it, submission = false) }

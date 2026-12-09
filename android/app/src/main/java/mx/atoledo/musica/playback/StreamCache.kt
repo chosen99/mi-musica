@@ -9,6 +9,8 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
@@ -41,20 +43,28 @@ object StreamCache {
     private var cache: SimpleCache? = null
 
     fun get(context: Context): SimpleCache = cache ?: synchronized(this) {
-        cache ?: SimpleCache(
-            File(context.applicationContext.cacheDir, "audio"),
-            DynamicLruEvictor { AppSettings.current.cacheMb * 1024L * 1024L },
-            StandaloneDatabaseProvider(context.applicationContext),
-        ).also { cache = it }
+        cache ?: run {
+            val app = context.applicationContext
+            val db = StandaloneDatabaseProvider(app)
+            // Hasta la 1.0.2 el cache guardaba el tamano estimado (falso) de las conversiones
+            File(app.cacheDir, "audio").takeIf { it.exists() }?.let { SimpleCache.delete(it, db) }
+            SimpleCache(
+                File(app.cacheDir, "audio-v2"),
+                DynamicLruEvictor { AppSettings.current.cacheMb * 1024L * 1024L },
+                db,
+            ).also { cache = it }
+        }
     }
 
     fun songUri(id: String): Uri = Uri.Builder().scheme(SCHEME).authority("song").appendPath(id).build()
 
     fun idOf(uri: Uri): String? = if (uri.scheme == SCHEME) uri.lastPathSegment else null
 
+    // Sin estimateContentLength: mientras convierte, Navidrome anuncia un tamano mayor que el
+    // real, el reproductor lo toma como una descarga cortada y se detiene.
     fun paramsFor(q: Quality, s: Settings): String =
         if (q.kbps == 0) "format=raw"
-        else "format=${s.format.value}&maxBitRate=${q.kbps}&estimateContentLength=true"
+        else "format=${s.format.value}&maxBitRate=${q.kbps}"
 
     fun isMetered(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -99,14 +109,23 @@ object StreamCache {
             .setUserAgent("MiMusica")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
+            .setReadTimeoutMs(15_000)
         val resolving = ResolvingDataSource.Factory(http) { spec -> spec.withUri(resolve(app, spec.uri)) }
         return CacheDataSource.Factory()
             .setCache(get(app))
-            .setUpstreamDataSourceFactory(resolving)
+            .setUpstreamDataSourceFactory(ResumingDataSource.Factory(resolving))
             .setCacheKeyFactory { spec -> idOf(spec.uri) ?: spec.uri.toString() }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
+
+    /**
+     * Para el reproductor. ExoPlayer pide no guardar lo que llega sin tamano conocido (justo
+     * lo que el servidor va convirtiendo); sin quitar esa marca cada cancion se bajaria dos veces.
+     */
+    fun playerSourceFactory(cached: CacheDataSource.Factory): DataSource.Factory =
+        ResolvingDataSource.Factory(cached) { spec ->
+            spec.buildUpon().setFlags(spec.flags and DataSpec.FLAG_DONT_CACHE_IF_LENGTH_UNKNOWN.inv()).build()
+        }
 
     fun usedBytes(context: Context): Long = get(context).cacheSpace
 

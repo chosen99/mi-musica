@@ -47,10 +47,13 @@ Funciona con **cualquier servidor Navidrome**: solo escribes su dirección, tu u
 - **Segundo plano** con Media3: se controla desde la notificación, la pantalla de bloqueo, los audífonos y Bluetooth.
 - **Cola de reproducción**, aleatorio y repetir (todo / una). Desde el menú ⋮ de cada canción: *Reproducir a continuación* o *Agregar a la cola*.
 - **Scrobble a Navidrome:** las reproducciones suben el contador igual que en la web.
+- **Llamadas:** la música se pausa cuando entra una llamada (teléfono, WhatsApp o manos libres) y continúa al colgar, también en tabletas y autoestéreos con Android.
+- **Aguanta la señal mala:** si la conexión se corta, la descarga sigue desde donde iba; si aun así falla, la app reintenta sola en cuanto vuelve la red.
 
 ### Pensado para datos móviles
 - **Calidad por red:** una para Wi-Fi y otra para datos móviles (Original, 320, 256, 192, 128, 96 o 64 kbps), en **Opus** o **MP3**. La conversión la hace tu Navidrome al vuelo. Como referencia, una canción FLAC de 27 MB pesa 3.3 MB a 128 kbps en Opus.
-- **Descarga anticipada:** baja completas de 0 a 5 canciones por delante y conserva de 0 a 5 ya escuchadas. Si entras a un túnel, la música sigue.
+- **Descarga anticipada:** baja completas de 0 a 5 canciones por delante y conserva de 0 a 5 ya escuchadas. Si entras a un túnel, la música sigue. La canción que suena va primero.
+- **Empieza sin esperar:** suena con lo que ya llegó, sin bajar la canción completa. Si mueves la barra de una canción que el servidor aún está convirtiendo, el salto se aplica en cuanto termina de bajar.
 - **Caché con límite** de 100 MB a 4 GB, con el espacio en uso a la vista y un botón para vaciarlo.
 - **Biblioteca sin conexión:** abre al instante con la última copia guardada y se actualiza sola cuando vuelve la señal.
 
